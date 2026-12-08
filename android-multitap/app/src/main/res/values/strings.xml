@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MultiTap</string>
+    <string name="accessibility_description">MultiTap memakai layanan aksesibilitas untuk mengetuk titik-titik yang Anda tentukan secara otomatis. Aplikasi ini tidak membaca isi layar dan tidak mengirim data ke mana pun.</string>
+    <string name="notification_channel">Panel mengambang MultiTap</string>
+</resources>
