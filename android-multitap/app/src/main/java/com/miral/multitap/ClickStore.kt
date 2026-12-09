@@ -11,6 +11,7 @@ object ClickStore {
     private const val KEY_INTERVAL = "interval_ms"
     private const val KEY_DURATION = "duration_ms"
     private const val KEY_JITTER = "jitter_px"
+    private const val KEY_SIMULTANEOUS = "simultaneous"
 
     fun load(context: Context): ClickConfig {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -18,7 +19,8 @@ object ClickStore {
             points = decodePoints(prefs.getString(KEY_POINTS, "").orEmpty()),
             intervalMs = prefs.getLong(KEY_INTERVAL, 100L).coerceAtLeast(ClickConfig.MIN_INTERVAL_MS),
             durationMs = prefs.getLong(KEY_DURATION, 10_000L).coerceAtLeast(1_000L),
-            jitterPx = prefs.getFloat(KEY_JITTER, 4f).coerceAtLeast(0f)
+            jitterPx = prefs.getFloat(KEY_JITTER, 4f).coerceAtLeast(0f),
+            simultaneous = prefs.getBoolean(KEY_SIMULTANEOUS, false)
         )
     }
 
@@ -29,6 +31,7 @@ object ClickStore {
             .putLong(KEY_INTERVAL, config.intervalMs)
             .putLong(KEY_DURATION, config.durationMs)
             .putFloat(KEY_JITTER, config.jitterPx)
+            .putBoolean(KEY_SIMULTANEOUS, config.simultaneous)
             .apply()
     }
 

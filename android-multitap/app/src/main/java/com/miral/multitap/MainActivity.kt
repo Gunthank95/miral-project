@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
@@ -23,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var intervalInput: EditText
     private lateinit var durationInput: EditText
     private lateinit var jitterInput: EditText
+    private lateinit var simultaneousCheck: CheckBox
     private var picker: PickerOverlay? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,10 +38,12 @@ class MainActivity : AppCompatActivity() {
         intervalInput = findViewById(R.id.intervalInput)
         durationInput = findViewById(R.id.durationInput)
         jitterInput = findViewById(R.id.jitterInput)
+        simultaneousCheck = findViewById(R.id.simultaneousCheck)
 
         intervalInput.setText(config.intervalMs.toString())
         durationInput.setText((config.durationMs / 1000L).toString())
         jitterInput.setText(config.jitterPx.toInt().toString())
+        simultaneousCheck.isChecked = config.simultaneous
 
         findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
             openAccessibilitySettings()
@@ -150,7 +154,8 @@ class MainActivity : AppCompatActivity() {
         config = config.copy(
             intervalMs = interval,
             durationMs = seconds * 1000L,
-            jitterPx = jitter
+            jitterPx = jitter,
+            simultaneous = simultaneousCheck.isChecked
         )
         ClickStore.save(this, config)
         return true

@@ -63,7 +63,11 @@ class ClickService : Service() {
                 finishRun("Layanan aksesibilitas mati. Nyalakan lagi layanan MultiTap.")
                 return
             }
-            accessibility.tapPoints(jittered(config.points), tapDurationMs)
+            accessibility.tapPoints(
+                jittered(config.points),
+                tapDurationMs,
+                config.simultaneous
+            )
             if (accessibility.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                 finishRun("Sistem menolak ketukan. Matikan lalu nyalakan layanan MultiTap.")
                 return
@@ -227,10 +231,15 @@ class ClickService : Service() {
             toast("Layanan aksesibilitas belum aktif")
             return
         }
-        // Satu putaran harus selesai dalam satu jeda, jadi durasi ketukan
-        // dibagi rata ke semua titik.
-        tapDurationMs = (config.intervalMs / config.pointCount.coerceAtLeast(1))
-            .coerceIn(10L, 50L)
+        // Mode bergantian: satu putaran harus selesai dalam satu jeda, jadi
+        // durasi ketukan dibagi rata ke semua titik. Mode bersamaan cukup
+        // satu durasi pendek untuk semua titik.
+        tapDurationMs = if (config.simultaneous) {
+            TAP_MS_SIMULTANEOUS
+        } else {
+            (config.intervalMs / config.pointCount.coerceAtLeast(1))
+                .coerceIn(MIN_TAP_MS, 50L)
+        }
         val now = SystemClock.uptimeMillis()
         nextTickAt = now
         endAt = now + config.durationMs
@@ -269,8 +278,9 @@ class ClickService : Service() {
         } else {
             String.format(
                 Locale.US,
-                "%d titik · jeda %.2f s · durasi %d s",
+                "%d titik · %s · jeda %.2f s · durasi %d s",
                 config.pointCount,
+                if (config.simultaneous) "bersamaan" else "bergantian",
                 config.intervalMs / 1000.0,
                 config.durationMs / 1000
             )
@@ -349,6 +359,8 @@ class ClickService : Service() {
         private const val CHANNEL_ID = "multitap"
         private const val NOTIF_ID = 1001
         private const val MAX_CONSECUTIVE_FAILURES = 3
+        private const val TAP_MS_SIMULTANEOUS = 30L
+        private const val MIN_TAP_MS = 8L
 
         const val ACTION_SETUP = "com.miral.multitap.action.SETUP"
         const val ACTION_START = "com.miral.multitap.action.START"

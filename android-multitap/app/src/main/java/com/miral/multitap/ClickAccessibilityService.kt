@@ -13,16 +13,21 @@ import java.util.ArrayDeque
 /**
  * Layanan aksesibilitas yang mengeksekusi ketukan.
  *
- * Android hanya menjalankan satu gesture dalam satu waktu, dan satu gesture
- * dengan banyak stroke dibaca aplikasi tujuan sebagai beberapa jari yang
- * menyentuh bersamaan, sehingga sering hanya satu titik yang tercatat.
- * Karena itu setiap titik dikirim sebagai gesture sendiri dan gesture
- * berikutnya baru dikirim setelah gesture sebelumnya selesai.
+ * Mode bergantian: satu titik per gesture, berurutan. Ini cara paling aman
+ * karena setiap titik dibaca aplikasi tujuan sebagai satu ketukan.
+ *
+ * Mode barengan: beberapa titik dikirim sebagai banyak stroke dalam satu
+ * gesture, jadi titik diketuk dalam waktu yang sama. Android membatasi jumlah
+ * jari per gesture (biasanya 10), sehingga titik ke-11 dan seterusnya dikirim
+ * pada gesture berikutnya.
+ *
+ * Android hanya menjalankan satu gesture dalam satu waktu, jadi gesture
+ * berikutnya selalu dikirim setelah gesture sebelumnya selesai.
  */
 class ClickAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val queue = ArrayDeque<PointF>()
+    private val queue = ArrayDeque<List<PointF>>()
 
     private var dispatching = false
     private var tapDurationMs = 20L
@@ -54,27 +59,35 @@ class ClickAccessibilityService : AccessibilityService() {
      * Kirim satu putaran ketukan ke semua [points].
      * Mengembalikan false bila putaran sebelumnya belum selesai.
      */
-    fun tapPoints(points: List<PointF>, durationMs: Long): Boolean {
+    fun tapPoints(points: List<PointF>, durationMs: Long, simultaneous: Boolean): Boolean {
         if (points.isEmpty() || dispatching) return false
         queue.clear()
-        queue.addAll(points)
+        if (simultaneous) {
+            queue.addAll(points.chunked(MAX_STROKES_PER_GESTURE))
+        } else {
+            points.forEach { queue.add(listOf(it)) }
+        }
         tapDurationMs = durationMs.coerceAtLeast(1L)
         dispatchNext()
         return true
     }
 
     private fun dispatchNext() {
-        val point = queue.pollFirst()
-        if (point == null) {
+        val batch = queue.pollFirst()
+        if (batch == null) {
             dispatching = false
             return
         }
         dispatching = true
 
-        val path = Path().apply { moveTo(point.x, point.y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, tapDurationMs))
-            .build()
+        val builder = GestureDescription.Builder()
+        batch.forEach { point ->
+            val path = Path().apply { moveTo(point.x, point.y) }
+            builder.addStroke(
+                GestureDescription.StrokeDescription(path, 0L, tapDurationMs)
+            )
+        }
+        val gesture = builder.build()
 
         val accepted = try {
             dispatchGesture(gesture, callback, mainHandler)
@@ -114,6 +127,7 @@ class ClickAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "MultiTap"
+        private const val MAX_STROKES_PER_GESTURE = 10
 
         @Volatile
         var instance: ClickAccessibilityService? = null

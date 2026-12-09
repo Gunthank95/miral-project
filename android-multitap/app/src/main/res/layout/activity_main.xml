@@ -115,6 +115,23 @@
                 style="@style/NumberInput"
                 android:digits="0123456789"
                 android:text="4" />
+
+            <CheckBox
+                android:id="@+id/simultaneousCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Klik bersamaan (cepat, tetapi sebagian aplikasi hanya membaca 1 titik)"
+                android:textColor="@color/text"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Tanpa centang: titik diklik bergantian. Semua titik lebih pasti kena, tetapi satu putaran butuh lebih banyak waktu."
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <Button
