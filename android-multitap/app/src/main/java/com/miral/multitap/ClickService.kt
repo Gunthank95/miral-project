@@ -60,14 +60,19 @@ class ClickService : Service() {
             }
             val accessibility = ClickAccessibilityService.instance
             if (accessibility == null) {
-                finishRun("Layanan aksesibilitas tidak aktif")
+                finishRun("Layanan aksesibilitas mati. Nyalakan lagi layanan MultiTap.")
                 return
             }
             accessibility.tapPoints(jittered(config.points), tapDurationMs)
+            if (accessibility.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                finishRun("Sistem menolak ketukan. Matikan lalu nyalakan layanan MultiTap.")
+                return
+            }
             updatePanelStatus()
             nextTickAt += config.intervalMs
-            val delay = (nextTickAt - SystemClock.uptimeMillis()).coerceAtLeast(1L)
-            handler.postDelayed(this, delay)
+            val now = SystemClock.uptimeMillis()
+            if (nextTickAt < now) nextTickAt = now
+            handler.postDelayed(this, (nextTickAt - now).coerceAtLeast(1L))
         }
     }
 
@@ -101,9 +106,14 @@ class ClickService : Service() {
     }
 
     private fun showPanel() {
-        if (panel != null) {
+        val existing = panel
+        if (existing != null && existing.isAttachedToWindow) {
             updatePanelStatus()
             return
+        }
+        if (existing != null) {
+            panel = null
+            statusView = null
         }
 
         val root = LinearLayout(this).apply {
@@ -217,7 +227,10 @@ class ClickService : Service() {
             toast("Layanan aksesibilitas belum aktif")
             return
         }
-        tapDurationMs = (config.intervalMs / 3).coerceIn(15L, 50L)
+        // Satu putaran harus selesai dalam satu jeda, jadi durasi ketukan
+        // dibagi rata ke semua titik.
+        tapDurationMs = (config.intervalMs / config.pointCount.coerceAtLeast(1))
+            .coerceIn(10L, 50L)
         val now = SystemClock.uptimeMillis()
         nextTickAt = now
         endAt = now + config.durationMs
@@ -335,6 +348,7 @@ class ClickService : Service() {
     companion object {
         private const val CHANNEL_ID = "multitap"
         private const val NOTIF_ID = 1001
+        private const val MAX_CONSECUTIVE_FAILURES = 3
 
         const val ACTION_SETUP = "com.miral.multitap.action.SETUP"
         const val ACTION_START = "com.miral.multitap.action.START"
