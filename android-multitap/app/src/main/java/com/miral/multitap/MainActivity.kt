@@ -109,6 +109,8 @@ class MainActivity : AppCompatActivity() {
         }
         picker = overlay
         overlay.show()
+        // Supaya aplikasi tujuan bisa dibuka di bawah overlay pemilih titik.
+        moveTaskToBack(true)
     }
 
     private fun startPanel() {

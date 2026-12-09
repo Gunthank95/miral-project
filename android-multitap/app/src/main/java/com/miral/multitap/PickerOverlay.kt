@@ -1,6 +1,5 @@
 package com.miral.multitap
 
-import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -19,17 +18,18 @@ import android.widget.Toast
 /**
  * Overlay layar penuh untuk memilih titik klik. Overlay tetap berada di atas
  * aplikasi lain, jadi pengguna bisa membuka aplikasi tujuan lalu mengetuk
- * posisi yang ingin diklik.
+ * posisi yang ingin diklik. Bisa dipakai dari Activity maupun dari service
+ * panel melayang.
  */
 class PickerOverlay(
-    private val activity: Activity,
+    private val context: Context,
     private val initialPoints: List<PointF>,
     private val onPointsChanged: (List<PointF>) -> Unit
 ) {
 
     private val windowManager =
-        activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val density = activity.resources.displayMetrics.density
+        context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val density = context.resources.displayMetrics.density
 
     private var root: FrameLayout? = null
     private var pickerView: PickerView? = null
@@ -42,10 +42,10 @@ class PickerOverlay(
     fun show() {
         if (root != null) return
 
-        val frame = FrameLayout(activity)
+        val frame = FrameLayout(context)
         frame.setBackgroundColor(Color.parseColor("#40000000"))
 
-        val picker = PickerView(activity, ClickConfig.MAX_POINTS, initialPoints) { points ->
+        val picker = PickerView(context, ClickConfig.MAX_POINTS, initialPoints) { points ->
             updateInfo(points.size)
             onPointsChanged(points)
         }
@@ -57,7 +57,7 @@ class PickerOverlay(
             )
         )
 
-        val bar = LinearLayout(activity).apply {
+        val bar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
             background = GradientDrawable().apply {
@@ -68,28 +68,28 @@ class PickerOverlay(
         }
 
         bar.addView(
-            TextView(activity).apply {
+            TextView(context).apply {
                 setTextColor(Color.parseColor("#E6EDF3"))
                 textSize = 13f
                 text = "Buka aplikasi tujuan, lalu ketuk posisi yang ingin diklik."
             }
         )
 
-        val counter = TextView(activity).apply {
+        val counter = TextView(context).apply {
             setTextColor(Color.parseColor("#4ADE80"))
             textSize = 12f
             setPadding(0, dp(4), 0, dp(8))
         }
         bar.addView(counter)
 
-        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(barButton("Hapus 1") { picker.removeLast() })
         row.addView(barButton("Bersihkan") { picker.clear() })
         row.addView(
             barButton("Selesai") {
                 val points = picker.current()
                 if (points.isEmpty()) {
-                    Toast.makeText(activity, "Tambahkan minimal 1 titik", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Tambahkan minimal 1 titik", Toast.LENGTH_SHORT).show()
                 } else {
                     onPointsChanged(points)
                     hide()
@@ -130,7 +130,7 @@ class PickerOverlay(
         val added = runCatching { windowManager.addView(frame, params) }.isSuccess
         if (!added) {
             Toast.makeText(
-                activity,
+                context,
                 "Izin 'tampil di atas aplikasi lain' belum aktif",
                 Toast.LENGTH_SHORT
             ).show()
@@ -157,7 +157,7 @@ class PickerOverlay(
     }
 
     private fun barButton(label: String, onClick: () -> Unit): Button =
-        Button(activity).apply {
+        Button(context).apply {
             text = label
             isAllCaps = false
             textSize = 12f

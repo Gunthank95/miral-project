@@ -68,14 +68,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Pilih titik dengan membuka aplikasi tujuan, lalu ketuk posisi yang ingin diklik."
+                android:text="Cara termudah: tekan tombol 4, lalu tekan Titik di panel melayang saat aplikasi tujuan sudah terbuka."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnPick"
                 style="@style/ActionButton.Primary"
-                android:text="3. Pilih titik klik di layar" />
+                android:text="3. Pilih titik klik di layar ini" />
 
             <Button
                 android:id="@+id/btnClear"
@@ -147,7 +147,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Setelah panel muncul, buka aplikasi tujuan. Tekan Mulai di panel untuk mulai mengetuk, dan Stop untuk berhenti. Panel bisa digeser."
+            android:text="Setelah panel muncul, buka aplikasi tujuan. Tekan Titik di panel untuk memilih titik, Mulai untuk mulai mengetuk, dan Stop untuk berhenti. Panel bisa digeser."
             android:textColor="@color/muted"
             android:textSize="12sp" />
     </LinearLayout>

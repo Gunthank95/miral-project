@@ -48,6 +48,7 @@ class ClickService : Service() {
 
     private var panel: View? = null
     private var statusView: TextView? = null
+    private var picker: PickerOverlay? = null
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -144,6 +145,7 @@ class ClickService : Service() {
         }
         row.addView(panelButton("Mulai") { beginRun() })
         row.addView(panelButton("Stop") { finishRun() })
+        row.addView(panelButton("Titik") { beginPicking() })
         row.addView(panelButton("Tutup") { shutdown() })
         root.addView(row)
 
@@ -248,6 +250,24 @@ class ClickService : Service() {
         handler.post(ticker)
     }
 
+    /** Pilih titik langsung di atas aplikasi tujuan. */
+    private fun beginPicking() {
+        if (picker != null) return
+        finishRun()
+        val overlay = PickerOverlay(this, config.points) { points ->
+            config = config.copy(points = points)
+            ClickStore.save(this, config)
+            updatePanelStatus()
+        }
+        overlay.onClosed = {
+            picker = null
+            updatePanelStatus()
+        }
+        picker = overlay
+        overlay.show()
+        toast("Ketuk layar untuk menambah titik, lalu tekan Selesai")
+    }
+
     private fun finishRun(message: String? = null) {
         running = false
         handler.removeCallbacks(ticker)
@@ -258,6 +278,8 @@ class ClickService : Service() {
     private fun shutdown() {
         running = false
         handler.removeCallbacks(ticker)
+        picker?.hide()
+        picker = null
         panel?.let { view -> runCatching { windowManager.removeView(view) } }
         panel = null
         statusView = null
