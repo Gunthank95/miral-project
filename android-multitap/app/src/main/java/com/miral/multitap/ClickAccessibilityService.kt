@@ -68,8 +68,16 @@ class ClickAccessibilityService : AccessibilityService() {
                 val pkg = event.packageName?.toString().orEmpty()
                 if (pkg.isNotEmpty() && pkg != packageName && !keyboardPackages.contains(pkg)) {
                     foregroundPackage = pkg
+                    // Aplikasi sasaran baru saja ditinggalkan: buang antrean
+                    // sekarang juga, jangan tunggu pemeriksaan berikutnya.
+                    if (guardPackage.isNotEmpty() && pkg != guardPackage) {
+                        cancelTaps()
+                    }
+                } else if (pkg.isNotEmpty() && pkg == guardPackage) {
+                    // Kembali ke aplikasi sasaran. Ticker ClickService yang
+                    // melanjutkan ketukan.
+                    foregroundPackage = pkg
                 }
-                refreshForeground()
             }
             // Urutan jendela berubah juga saat pindah aplikasi tanpa event state.
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshForeground()
@@ -110,6 +118,13 @@ class ClickAccessibilityService : AccessibilityService() {
         queue.clear()
     }
 
+    /** Buang antrean dan hentikan putaran yang sedang berjalan. */
+    fun cancelTaps() {
+        queue.clear()
+        dispatching = false
+        dispatchGeneration++
+    }
+
     /** true bila [pkg] sedang tampil di depan. Paket kosong berarti semua layar. */
     fun isAppInFront(pkg: String): Boolean {
         if (pkg.isEmpty()) return true
@@ -122,12 +137,23 @@ class ClickAccessibilityService : AccessibilityService() {
      */
     private fun refreshForeground(): String {
         val active = runCatching {
-            windows.asSequence()
+            val fromWindows = windows.asSequence()
                 .filter { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .mapNotNull { window ->
                     runCatching { window.root?.packageName?.toString() }.getOrNull()
                 }
-                .firstOrNull { it.isNotEmpty() && it != packageName }
+                .filter { it.isNotEmpty() && it != packageName && !keyboardPackages.contains(it) }
+                .distinct()
+                // Jendela paling atas ada di urutan pertama.
+                .firstOrNull()
+            if (!fromWindows.isNullOrEmpty()) {
+                fromWindows
+            } else {
+                // Cadangan bila daftar jendela kosong atau akarnya tidak terbaca.
+                runCatching { getRootInActiveWindow()?.packageName?.toString() }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() && it != packageName && !keyboardPackages.contains(it) }
+            }
         }.getOrNull()
 
         if (!active.isNullOrEmpty() && !keyboardPackages.contains(active)) {
@@ -144,8 +170,13 @@ class ClickAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun guardedOut(): Boolean =
-        guardPackage.isNotEmpty() && refreshForeground() != guardPackage
+    private fun guardedOut(): Boolean {
+        if (guardPackage.isEmpty()) return false
+        val current = refreshForeground()
+        // Bila aplikasi depan tidak bisa dipastikan, paket hasil event terakhir
+        // tetap dipakai. Kalau itu bukan sasaran, ketukan dihentikan.
+        return current != guardPackage
+    }
 
     private fun dispatchNext() {
         // Aplikasi sasaran sudah ditinggalkan: hentikan sisa putaran.

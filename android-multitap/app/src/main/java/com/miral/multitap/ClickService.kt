@@ -67,7 +67,7 @@ class ClickService : Service() {
             // Durasi tidak berjalan selama menunggu.
             if (!accessibility.isAppInFront(config.targetPackage)) {
                 if (waitingSince == 0L) waitingSince = now
-                accessibility.dropPendingTaps()
+                accessibility.cancelTaps()
                 updatePanelStatus()
                 handler.postDelayed(this, WAIT_POLL_MS)
                 return
@@ -298,7 +298,7 @@ class ClickService : Service() {
         running = false
         waitingSince = 0L
         ClickAccessibilityService.instance?.guardPackage = ""
-        ClickAccessibilityService.instance?.dropPendingTaps()
+        ClickAccessibilityService.instance?.cancelTaps()
         handler.removeCallbacks(ticker)
         if (message != null) toast(message)
         updatePanelStatus()
@@ -437,7 +437,7 @@ class ClickService : Service() {
         private const val MAX_CONSECUTIVE_FAILURES = 3
         private const val TAP_MS_SIMULTANEOUS = 30L
         private const val MIN_TAP_MS = 8L
-        private const val WAIT_POLL_MS = 200L
+        private const val WAIT_POLL_MS = 120L
         private const val BUSY_RETRY_MS = 15L
 
         const val ACTION_SETUP = "com.miral.multitap.action.SETUP"
