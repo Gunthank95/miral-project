@@ -134,6 +134,62 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <LinearLayout style="@style/Card">
+
+            <TextView
+                style="@style/Label"
+                android:layout_marginTop="0dp"
+                android:text="Cakupan klik" />
+
+            <RadioGroup
+                android:id="@+id/scopeGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <RadioButton
+                    android:id="@+id/rbScreen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="Semua yang tampil di layar (seperti sekarang)"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+
+                <RadioButton
+                    android:id="@+id/rbTarget"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Hanya aplikasi yang dipilih"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+            </RadioGroup>
+
+            <Button
+                android:id="@+id/btnTargetApp"
+                style="@style/ActionButton"
+                android:layout_marginTop="10dp"
+                android:text="Pilih aplikasi" />
+
+            <TextView
+                android:id="@+id/targetText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Belum ada aplikasi dipilih."
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Mode aplikasi: klik berhenti saat kamu pindah ke aplikasi lain. Saat aplikasi itu dibuka lagi, klik lanjut dan hitungan durasi ikut lanjut. Sesi tidak perlu dimulai ulang."
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
         <Button
             android:id="@+id/btnStart"
             style="@style/ActionButton.Primary"

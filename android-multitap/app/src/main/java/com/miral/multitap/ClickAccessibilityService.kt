@@ -2,12 +2,14 @@ package com.miral.multitap
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
 import android.graphics.PointF
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
 import java.util.ArrayDeque
 
 /**
@@ -23,11 +25,15 @@ import java.util.ArrayDeque
  *
  * Android hanya menjalankan satu gesture dalam satu waktu, jadi gesture
  * berikutnya selalu dikirim setelah gesture sebelumnya selesai.
+ *
+ * Layanan ini juga mencatat nama paket aplikasi yang sedang tampil, supaya
+ * ClickService bisa berhenti saat pengguna pindah aplikasi.
  */
 class ClickAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<List<PointF>>()
+    private val keyboardPackages = mutableSetOf<String>()
 
     private var dispatching = false
     private var tapDurationMs = 20L
@@ -40,10 +46,20 @@ class ClickAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        rememberKeyboards()
         Log.i(TAG, "Layanan aksesibilitas terhubung")
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg.isEmpty()) return
+        // Panel dan pemilih titik milik kita sendiri tidak dianggap pindah aplikasi.
+        if (pkg == packageName) return
+        // Papan ketik muncul di atas aplikasi tujuan, bukan pindah aplikasi.
+        if (keyboardPackages.contains(pkg)) return
+        foregroundPackage = pkg
+    }
 
     override fun onInterrupt() {
         reset()
@@ -70,6 +86,27 @@ class ClickAccessibilityService : AccessibilityService() {
         tapDurationMs = durationMs.coerceAtLeast(1L)
         dispatchNext()
         return true
+    }
+
+    /**
+     * true bila [pkg] sedang tampil di depan. Paket kosong berarti semua layar.
+     */
+    fun isAppInFront(pkg: String): Boolean {
+        if (pkg.isEmpty()) return true
+        if (foregroundPackage == pkg) return true
+        // Cadangan bila event tidak sampai: cek jendela yang sedang aktif.
+        return runCatching {
+            windows.any { window ->
+                window.root?.packageName?.toString() == pkg && window.isActive
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun rememberKeyboards() {
+        runCatching {
+            val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            manager.enabledInputMethodList.mapTo(keyboardPackages) { it.packageName }
+        }
     }
 
     private fun dispatchNext() {
@@ -131,6 +168,11 @@ class ClickAccessibilityService : AccessibilityService() {
 
         @Volatile
         var instance: ClickAccessibilityService? = null
+            private set
+
+        /** Paket aplikasi yang terakhir tampil di depan. */
+        @Volatile
+        var foregroundPackage: String = ""
             private set
 
         val isReady: Boolean

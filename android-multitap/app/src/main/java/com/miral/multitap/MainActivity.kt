@@ -10,8 +10,10 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -25,6 +27,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var durationInput: EditText
     private lateinit var jitterInput: EditText
     private lateinit var simultaneousCheck: CheckBox
+    private lateinit var scopeGroup: RadioGroup
+    private lateinit var targetAppButton: Button
+    private lateinit var targetText: TextView
     private var picker: PickerOverlay? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,11 +44,26 @@ class MainActivity : AppCompatActivity() {
         durationInput = findViewById(R.id.durationInput)
         jitterInput = findViewById(R.id.jitterInput)
         simultaneousCheck = findViewById(R.id.simultaneousCheck)
+        scopeGroup = findViewById(R.id.scopeGroup)
+        targetAppButton = findViewById(R.id.btnTargetApp)
+        targetText = findViewById(R.id.targetText)
 
         intervalInput.setText(config.intervalMs.toString())
         durationInput.setText((config.durationMs / 1000L).toString())
         jitterInput.setText(config.jitterPx.toInt().toString())
         simultaneousCheck.isChecked = config.simultaneous
+        scopeGroup.check(if (config.onlyTargetApp) R.id.rbTarget else R.id.rbScreen)
+
+        scopeGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (checkedId == R.id.rbTarget) {
+                if (config.targetPackage.isEmpty()) chooseTargetApp() else saveScope()
+            } else {
+                config = config.copy(targetPackage = "")
+                ClickStore.save(this, config)
+            }
+            refreshUi()
+        }
+        targetAppButton.setOnClickListener { chooseTargetApp() }
 
         findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
             openAccessibilitySettings()
@@ -88,7 +108,59 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getColor(this, if (ready) R.color.accent else R.color.warn)
         )
         pointsText.text = "Titik klik: ${config.pointCount} / ${ClickConfig.MAX_POINTS}"
+        targetText.text = if (config.onlyTargetApp) {
+            "Aplikasi: ${appLabel(config.targetPackage)}"
+        } else {
+            "Belum ada aplikasi dipilih. Mode semua layar aktif."
+        }
     }
+
+    private fun saveScope() {
+        ClickStore.save(this, config)
+        refreshUi()
+    }
+
+    private fun chooseTargetApp() {
+        val apps = launchableApps()
+        if (apps.isEmpty()) {
+            toast("Tidak ada aplikasi lain yang bisa dipilih")
+            cancelTargetPick()
+            return
+        }
+        val labels = apps.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih aplikasi sasaran")
+            .setItems(labels) { _, index ->
+                config = config.copy(targetPackage = apps[index].second)
+                ClickStore.save(this, config)
+                if (!config.onlyTargetApp) return@setItems
+                scopeGroup.check(R.id.rbTarget)
+            }
+            .setNegativeButton("Batal") { _, _ -> cancelTargetPick() }
+            .setOnCancelListener { cancelTargetPick() }
+            .show()
+    }
+
+    private fun cancelTargetPick() {
+        if (config.targetPackage.isEmpty()) scopeGroup.check(R.id.rbScreen)
+        refreshUi()
+    }
+
+    private fun launchableApps(): List<Pair<String, String>> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val infos = packageManager.queryIntentActivities(intent, 0)
+        return infos.mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            if (pkg == packageName) return@mapNotNull null
+            info.loadLabel(packageManager).toString() to pkg
+        }.distinctBy { it.second }
+            .sortedBy { it.first.lowercase() }
+    }
+
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
 
     private fun startPicking() {
         if (!Settings.canDrawOverlays(this)) {
@@ -116,6 +188,10 @@ class MainActivity : AppCompatActivity() {
     private fun startPanel() {
         if (config.pointCount < 1) {
             toast("Pilih minimal 1 titik klik dulu")
+            return
+        }
+        if (config.onlyTargetApp && config.targetPackage.isEmpty()) {
+            toast("Pilih aplikasi sasaran dulu")
             return
         }
         if (!ClickAccessibilityService.isReady) {

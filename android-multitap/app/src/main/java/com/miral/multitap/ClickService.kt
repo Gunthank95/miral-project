@@ -45,6 +45,8 @@ class ClickService : Service() {
     private var nextTickAt = 0L
     private var endAt = 0L
     private var tapDurationMs = 40L
+    private var waitingSince = 0L
+    private var targetLabel = ""
 
     private var panel: View? = null
     private var statusView: TextView? = null
@@ -55,13 +57,26 @@ class ClickService : Service() {
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
-            if (SystemClock.uptimeMillis() >= endAt) {
-                finishRun()
-                return
-            }
+            val now = SystemClock.uptimeMillis()
             val accessibility = ClickAccessibilityService.instance
             if (accessibility == null) {
                 finishRun("Layanan aksesibilitas mati. Nyalakan lagi layanan MultiTap.")
+                return
+            }
+            // Mode aplikasi tertentu: tunggu sampai aplikasi itu tampil lagi.
+            // Durasi tidak berjalan selama menunggu.
+            if (!accessibility.isAppInFront(config.targetPackage)) {
+                if (waitingSince == 0L) waitingSince = now
+                updatePanelStatus()
+                handler.postDelayed(this, WAIT_POLL_MS)
+                return
+            }
+            if (waitingSince != 0L) {
+                endAt += now - waitingSince
+                waitingSince = 0L
+            }
+            if (now >= endAt) {
+                finishRun()
                 return
             }
             accessibility.tapPoints(
@@ -75,8 +90,8 @@ class ClickService : Service() {
             }
             updatePanelStatus()
             nextTickAt += config.intervalMs
-            val now = SystemClock.uptimeMillis()
-            if (nextTickAt < now) nextTickAt = now
+            val afterTap = SystemClock.uptimeMillis()
+            if (nextTickAt < afterTap) nextTickAt = afterTap
             handler.postDelayed(this, (nextTickAt - now).coerceAtLeast(1L))
         }
     }
@@ -243,6 +258,8 @@ class ClickService : Service() {
                 .coerceIn(MIN_TAP_MS, 50L)
         }
         val now = SystemClock.uptimeMillis()
+        targetLabel = resolveTargetLabel()
+        waitingSince = 0L
         nextTickAt = now
         endAt = now + config.durationMs
         running = true
@@ -270,6 +287,7 @@ class ClickService : Service() {
 
     private fun finishRun(message: String? = null) {
         running = false
+        waitingSince = 0L
         handler.removeCallbacks(ticker)
         if (message != null) toast(message)
         updatePanelStatus()
@@ -277,6 +295,7 @@ class ClickService : Service() {
 
     private fun shutdown() {
         running = false
+        waitingSince = 0L
         handler.removeCallbacks(ticker)
         picker?.hide()
         picker = null
@@ -291,22 +310,46 @@ class ClickService : Service() {
         val view = statusView ?: return
         view.text = if (running) {
             val remaining = (endAt - SystemClock.uptimeMillis()).coerceAtLeast(0L) / 1000.0
-            String.format(
-                Locale.US,
-                "Mengklik %d titik · sisa %.1f s",
-                config.pointCount,
-                remaining
-            )
+            if (waitingSince != 0L) {
+                String.format(
+                    Locale.US,
+                    "Menunggu %s · sisa %.1f s",
+                    targetLabel.ifEmpty { "aplikasi" },
+                    remaining
+                )
+            } else {
+                String.format(
+                    Locale.US,
+                    "Mengklik %s · sisa %.1f s",
+                    targetLabel.ifEmpty { "${config.pointCount} titik" },
+                    remaining
+                )
+            }
         } else {
+            val scope = if (config.onlyTargetApp) {
+                val name = resolveTargetLabel().ifEmpty { config.targetPackage }
+                " · hanya $name"
+            } else {
+                ""
+            }
             String.format(
                 Locale.US,
-                "%d titik · %s · jeda %.2f s · durasi %d s",
+                "%d titik · %s · jeda %.2f s · durasi %d s%s",
                 config.pointCount,
                 if (config.simultaneous) "bersamaan" else "bergantian",
                 config.intervalMs / 1000.0,
-                config.durationMs / 1000
+                config.durationMs / 1000,
+                scope
             )
         }
+    }
+
+    private fun resolveTargetLabel(): String {
+        val pkg = config.targetPackage
+        if (pkg.isEmpty()) return ""
+        return runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
     }
 
     private fun jittered(points: List<PointF>): List<PointF> {
@@ -383,6 +426,7 @@ class ClickService : Service() {
         private const val MAX_CONSECUTIVE_FAILURES = 3
         private const val TAP_MS_SIMULTANEOUS = 30L
         private const val MIN_TAP_MS = 8L
+        private const val WAIT_POLL_MS = 250L
 
         const val ACTION_SETUP = "com.miral.multitap.action.SETUP"
         const val ACTION_START = "com.miral.multitap.action.START"
