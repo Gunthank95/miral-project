@@ -170,14 +170,14 @@
                 android:id="@+id/btnTargetApp"
                 style="@style/ActionButton"
                 android:layout_marginTop="10dp"
-                android:text="Pilih aplikasi" />
+                android:text="Pilih aplikasi sasaran" />
 
             <TextView
                 android:id="@+id/targetText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Belum ada aplikasi dipilih."
+                android:text="Belum ada aplikasi dipilih. Tekan tombol di atas, lalu ketuk bulatan di samping nama aplikasi."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
 

@@ -32,6 +32,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var targetText: TextView
     private var picker: PickerOverlay? = null
 
+    private val scopeListener = RadioGroup.OnCheckedChangeListener { _, checkedId ->
+        if (checkedId == R.id.rbTarget) {
+            if (config.targetPackage.isEmpty()) chooseTargetApp() else saveScope()
+        } else {
+            config = config.copy(targetPackage = "")
+            ClickStore.save(this, config)
+        }
+        refreshUi()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -54,15 +64,7 @@ class MainActivity : AppCompatActivity() {
         simultaneousCheck.isChecked = config.simultaneous
         scopeGroup.check(if (config.onlyTargetApp) R.id.rbTarget else R.id.rbScreen)
 
-        scopeGroup.setOnCheckedChangeListener { _, checkedId ->
-            if (checkedId == R.id.rbTarget) {
-                if (config.targetPackage.isEmpty()) chooseTargetApp() else saveScope()
-            } else {
-                config = config.copy(targetPackage = "")
-                ClickStore.save(this, config)
-            }
-            refreshUi()
-        }
+        scopeGroup.setOnCheckedChangeListener(scopeListener)
         targetAppButton.setOnClickListener { chooseTargetApp() }
 
         findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
@@ -109,7 +111,7 @@ class MainActivity : AppCompatActivity() {
         )
         pointsText.text = "Titik klik: ${config.pointCount} / ${ClickConfig.MAX_POINTS}"
         targetText.text = if (config.onlyTargetApp) {
-            "Aplikasi: ${appLabel(config.targetPackage)}"
+            "Aplikasi sasaran: ${appLabel(config.targetPackage)}"
         } else {
             "Belum ada aplikasi dipilih. Mode semua layar aktif."
         }
@@ -128,17 +130,36 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val labels = apps.map { it.first }.toTypedArray()
+        var picked = apps.indexOfFirst { it.second == config.targetPackage }
         AlertDialog.Builder(this)
             .setTitle("Pilih aplikasi sasaran")
-            .setItems(labels) { _, index ->
-                config = config.copy(targetPackage = apps[index].second)
+            .setSingleChoiceItems(labels, picked) { _, index -> picked = index }
+            .setPositiveButton("Pakai aplikasi ini") { _, _ ->
+                if (picked < 0) {
+                    toast("Ketuk dulu nama aplikasinya")
+                    cancelTargetPick()
+                    return@setPositiveButton
+                }
+                applyTarget(apps[picked].second)
+            }
+            .setNeutralButton("Semua layar") { _, _ ->
+                config = config.copy(targetPackage = "")
                 ClickStore.save(this, config)
-                if (!config.onlyTargetApp) return@setItems
-                scopeGroup.check(R.id.rbTarget)
+                scopeGroup.check(R.id.rbScreen)
+                refreshUi()
             }
             .setNegativeButton("Batal") { _, _ -> cancelTargetPick() }
             .setOnCancelListener { cancelTargetPick() }
             .show()
+    }
+
+    private fun applyTarget(pkg: String) {
+        config = config.copy(targetPackage = pkg)
+        ClickStore.save(this, config)
+        scopeGroup.setOnCheckedChangeListener(null)
+        scopeGroup.check(R.id.rbTarget)
+        scopeGroup.setOnCheckedChangeListener(scopeListener)
+        refreshUi()
     }
 
     private fun cancelTargetPick() {
