@@ -118,11 +118,17 @@ class ClickAccessibilityService : AccessibilityService() {
         queue.clear()
     }
 
-    /** Buang antrean dan hentikan putaran yang sedang berjalan. */
+    /**
+     * Buang antrean ketukan. Gesture yang sedang berjalan dibiarkan selesai;
+     * membatalkannya membuat ketukan berikutnya ditolak sistem.
+     */
     fun cancelTaps() {
         queue.clear()
-        dispatching = false
-        dispatchGeneration++
+    }
+
+    /** Nol-kan hitungan penolakan, dipakai saat sesi baru dimulai. */
+    fun resetFailures() {
+        failures = 0
     }
 
     /** true bila [pkg] sedang tampil di depan. Paket kosong berarti semua layar. */
@@ -136,30 +142,29 @@ class ClickAccessibilityService : AccessibilityService() {
      * Hasilnya juga disimpan di [foregroundPackage].
      */
     private fun refreshForeground(): String {
-        val active = runCatching {
-            val fromWindows = windows.asSequence()
+        // Jendela yang sedang menerima sentuhan paling dipercaya.
+        val fromRoot = runCatching { getRootInActiveWindow()?.packageName?.toString() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() && it != packageName && !keyboardPackages.contains(it) }
+        if (fromRoot != null) {
+            foregroundPackage = fromRoot
+            return fromRoot
+        }
+
+        // Cadangan bila jendela aktif tidak terbaca.
+        val fromWindows = runCatching {
+            windows.asSequence()
                 .filter { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .mapNotNull { window ->
                     runCatching { window.root?.packageName?.toString() }.getOrNull()
                 }
-                .filter { it.isNotEmpty() && it != packageName && !keyboardPackages.contains(it) }
-                .distinct()
-                // Jendela paling atas ada di urutan pertama.
-                .firstOrNull()
-            if (!fromWindows.isNullOrEmpty()) {
-                fromWindows
-            } else {
-                // Cadangan bila daftar jendela kosong atau akarnya tidak terbaca.
-                runCatching { getRootInActiveWindow()?.packageName?.toString() }
-                    .getOrNull()
-                    ?.takeIf { it.isNotEmpty() && it != packageName && !keyboardPackages.contains(it) }
-            }
+                .firstOrNull { it.isNotEmpty() && it != packageName && !keyboardPackages.contains(it) }
         }.getOrNull()
-
-        if (!active.isNullOrEmpty() && !keyboardPackages.contains(active)) {
-            foregroundPackage = active
-            return active
+        if (fromWindows != null) {
+            foregroundPackage = fromWindows
+            return fromWindows
         }
+
         return foregroundPackage
     }
 

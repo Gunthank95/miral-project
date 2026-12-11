@@ -45,7 +45,7 @@ class ClickService : Service() {
     private var nextTickAt = 0L
     private var endAt = 0L
     private var tapDurationMs = 40L
-    private var waitingSince = 0L
+    private var offTargetPolls = 0
     private var targetLabel = ""
 
     private var panel: View? = null
@@ -63,20 +63,26 @@ class ClickService : Service() {
                 finishRun("Layanan aksesibilitas mati. Nyalakan lagi layanan MultiTap.")
                 return
             }
-            // Mode aplikasi tertentu: tunggu sampai aplikasi itu tampil lagi.
-            // Durasi tidak berjalan selama menunggu.
+            // Mode aplikasi sasaran: keluar dari aplikasi itu menghentikan
+            // seluruh sesi. Sesi jalan lagi hanya lewat tombol Mulai.
             if (!accessibility.isAppInFront(config.targetPackage)) {
-                if (waitingSince == 0L) waitingSince = now
                 accessibility.cancelTaps()
-                updatePanelStatus()
-                handler.postDelayed(this, WAIT_POLL_MS)
+                offTargetPolls++
+                if (offTargetPolls >= OFF_TARGET_POLLS) {
+                    finishRun(
+                        String.format(
+                            Locale.US,
+                            "Keluar dari %s. Klik berhenti. Tekan Mulai untuk jalan lagi.",
+                            targetLabel.ifEmpty { "aplikasi sasaran" }
+                        )
+                    )
+                } else {
+                    updatePanelStatus()
+                    handler.postDelayed(this, WAIT_POLL_MS)
+                }
                 return
             }
-            if (waitingSince != 0L) {
-                endAt += now - waitingSince
-                waitingSince = 0L
-                nextTickAt = now
-            }
+            offTargetPolls = 0
             if (now >= endAt) {
                 finishRun()
                 return
@@ -267,7 +273,22 @@ class ClickService : Service() {
         }
         val now = SystemClock.uptimeMillis()
         targetLabel = resolveTargetLabel()
-        waitingSince = 0L
+        // Mode aplikasi sasaran hanya jalan saat aplikasi itu tampil.
+        val accessibility = ClickAccessibilityService.instance
+        if (config.onlyTargetApp && accessibility != null &&
+            !accessibility.isAppInFront(config.targetPackage)
+        ) {
+            toast(
+                String.format(
+                    Locale.US,
+                    "Buka %s dulu, lalu tekan Mulai",
+                    targetLabel.ifEmpty { "aplikasi sasaran" }
+                )
+            )
+            return
+        }
+        accessibility?.resetFailures()
+        offTargetPolls = 0
         nextTickAt = now
         endAt = now + config.durationMs
         ClickAccessibilityService.instance?.guardPackage = config.targetPackage
@@ -296,7 +317,7 @@ class ClickService : Service() {
 
     private fun finishRun(message: String? = null) {
         running = false
-        waitingSince = 0L
+        offTargetPolls = 0
         ClickAccessibilityService.instance?.guardPackage = ""
         ClickAccessibilityService.instance?.cancelTaps()
         handler.removeCallbacks(ticker)
@@ -306,7 +327,7 @@ class ClickService : Service() {
 
     private fun shutdown() {
         running = false
-        waitingSince = 0L
+        offTargetPolls = 0
         handler.removeCallbacks(ticker)
         picker?.hide()
         picker = null
@@ -321,21 +342,12 @@ class ClickService : Service() {
         val view = statusView ?: return
         view.text = if (running) {
             val remaining = (endAt - SystemClock.uptimeMillis()).coerceAtLeast(0L) / 1000.0
-            if (waitingSince != 0L) {
-                String.format(
-                    Locale.US,
-                    "Menunggu %s · sisa %.1f s",
-                    targetLabel.ifEmpty { "aplikasi" },
-                    remaining
-                )
-            } else {
-                String.format(
-                    Locale.US,
-                    "Mengklik %s · sisa %.1f s",
-                    targetLabel.ifEmpty { "${config.pointCount} titik" },
-                    remaining
-                )
-            }
+            String.format(
+                Locale.US,
+                "Mengklik %s · sisa %.1f s",
+                targetLabel.ifEmpty { "${config.pointCount} titik" },
+                remaining
+            )
         } else {
             val scope = if (config.onlyTargetApp) {
                 val name = resolveTargetLabel().ifEmpty { config.targetPackage }
@@ -438,6 +450,8 @@ class ClickService : Service() {
         private const val TAP_MS_SIMULTANEOUS = 30L
         private const val MIN_TAP_MS = 8L
         private const val WAIT_POLL_MS = 120L
+        /** Jumlah pemeriksaan berturut-turut sebelum sesi dianggap keluar. */
+        private const val OFF_TARGET_POLLS = 2
         private const val BUSY_RETRY_MS = 15L
 
         const val ACTION_SETUP = "com.miral.multitap.action.SETUP"
