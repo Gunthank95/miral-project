@@ -67,6 +67,7 @@ class ClickService : Service() {
             // Durasi tidak berjalan selama menunggu.
             if (!accessibility.isAppInFront(config.targetPackage)) {
                 if (waitingSince == 0L) waitingSince = now
+                accessibility.dropPendingTaps()
                 updatePanelStatus()
                 handler.postDelayed(this, WAIT_POLL_MS)
                 return
@@ -74,12 +75,13 @@ class ClickService : Service() {
             if (waitingSince != 0L) {
                 endAt += now - waitingSince
                 waitingSince = 0L
+                nextTickAt = now
             }
             if (now >= endAt) {
                 finishRun()
                 return
             }
-            accessibility.tapPoints(
+            val sent = accessibility.tapPoints(
                 jittered(config.points),
                 tapDurationMs,
                 config.simultaneous
@@ -89,6 +91,12 @@ class ClickService : Service() {
                 return
             }
             updatePanelStatus()
+            if (!sent) {
+                // Putaran sebelumnya belum selesai. Coba lagi sebentar lagi
+                // tanpa mengubah jadwal jeda.
+                handler.postDelayed(this, BUSY_RETRY_MS)
+                return
+            }
             nextTickAt += config.intervalMs
             val afterTap = SystemClock.uptimeMillis()
             if (nextTickAt < afterTap) nextTickAt = afterTap
@@ -262,6 +270,7 @@ class ClickService : Service() {
         waitingSince = 0L
         nextTickAt = now
         endAt = now + config.durationMs
+        ClickAccessibilityService.instance?.guardPackage = config.targetPackage
         running = true
         updatePanelStatus()
         handler.post(ticker)
@@ -288,6 +297,8 @@ class ClickService : Service() {
     private fun finishRun(message: String? = null) {
         running = false
         waitingSince = 0L
+        ClickAccessibilityService.instance?.guardPackage = ""
+        ClickAccessibilityService.instance?.dropPendingTaps()
         handler.removeCallbacks(ticker)
         if (message != null) toast(message)
         updatePanelStatus()
@@ -426,7 +437,8 @@ class ClickService : Service() {
         private const val MAX_CONSECUTIVE_FAILURES = 3
         private const val TAP_MS_SIMULTANEOUS = 30L
         private const val MIN_TAP_MS = 8L
-        private const val WAIT_POLL_MS = 250L
+        private const val WAIT_POLL_MS = 200L
+        private const val BUSY_RETRY_MS = 15L
 
         const val ACTION_SETUP = "com.miral.multitap.action.SETUP"
         const val ACTION_START = "com.miral.multitap.action.START"

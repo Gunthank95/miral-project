@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import java.util.ArrayDeque
 
@@ -26,8 +27,9 @@ import java.util.ArrayDeque
  * Android hanya menjalankan satu gesture dalam satu waktu, jadi gesture
  * berikutnya selalu dikirim setelah gesture sebelumnya selesai.
  *
- * Layanan ini juga mencatat nama paket aplikasi yang sedang tampil, supaya
- * ClickService bisa berhenti saat pengguna pindah aplikasi.
+ * Bila [guardPackage] diisi, setiap gesture memeriksa dulu aplikasi yang
+ * sedang tampil. Saat aplikasi itu tidak tampil lagi, antrean gesture langsung
+ * dibuang supaya tidak ada ketukan yang tersisa di aplikasi lain.
  */
 class ClickAccessibilityService : AccessibilityService() {
 
@@ -38,27 +40,40 @@ class ClickAccessibilityService : AccessibilityService() {
     private var dispatching = false
     private var tapDurationMs = 20L
     private var failures = 0
+    private var dispatchGeneration = 0
 
     /** Jumlah penolakan dispatchGesture berturut-turut. */
     val consecutiveFailures: Int
         get() = failures
 
+    /**
+     * Paket aplikasi sasaran. Kosong berarti ketukan boleh ke semua layar.
+     * Diisi oleh ClickService saat sesi berjalan.
+     */
+    @Volatile
+    var guardPackage: String = ""
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         rememberKeyboards()
+        refreshForeground()
         Log.i(TAG, "Layanan aksesibilitas terhubung")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString().orEmpty()
-        if (pkg.isEmpty()) return
-        // Panel dan pemilih titik milik kita sendiri tidak dianggap pindah aplikasi.
-        if (pkg == packageName) return
-        // Papan ketik muncul di atas aplikasi tujuan, bukan pindah aplikasi.
-        if (keyboardPackages.contains(pkg)) return
-        foregroundPackage = pkg
+        if (event == null) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = event.packageName?.toString().orEmpty()
+                if (pkg.isNotEmpty() && pkg != packageName && !keyboardPackages.contains(pkg)) {
+                    foregroundPackage = pkg
+                }
+                refreshForeground()
+            }
+            // Urutan jendela berubah juga saat pindah aplikasi tanpa event state.
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshForeground()
+        }
     }
 
     override fun onInterrupt() {
@@ -67,6 +82,7 @@ class ClickAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         reset()
+        guardPackage = ""
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -76,7 +92,8 @@ class ClickAccessibilityService : AccessibilityService() {
      * Mengembalikan false bila putaran sebelumnya belum selesai.
      */
     fun tapPoints(points: List<PointF>, durationMs: Long, simultaneous: Boolean): Boolean {
-        if (points.isEmpty() || dispatching) return false
+        if (points.isEmpty()) return false
+        if (dispatching) return false
         queue.clear()
         if (simultaneous) {
             queue.addAll(points.chunked(MAX_STROKES_PER_GESTURE))
@@ -88,18 +105,36 @@ class ClickAccessibilityService : AccessibilityService() {
         return true
     }
 
-    /**
-     * true bila [pkg] sedang tampil di depan. Paket kosong berarti semua layar.
-     */
+    /** Buang semua ketukan yang belum dikirim. Dipakai saat pindah aplikasi. */
+    fun dropPendingTaps() {
+        queue.clear()
+    }
+
+    /** true bila [pkg] sedang tampil di depan. Paket kosong berarti semua layar. */
     fun isAppInFront(pkg: String): Boolean {
         if (pkg.isEmpty()) return true
-        if (foregroundPackage == pkg) return true
-        // Cadangan bila event tidak sampai: cek jendela yang sedang aktif.
-        return runCatching {
-            windows.any { window ->
-                window.root?.packageName?.toString() == pkg && window.isActive
-            }
-        }.getOrDefault(false)
+        return refreshForeground() == pkg
+    }
+
+    /**
+     * Baca paket aplikasi yang sedang tampil dari daftar jendela.
+     * Hasilnya juga disimpan di [foregroundPackage].
+     */
+    private fun refreshForeground(): String {
+        val active = runCatching {
+            windows.asSequence()
+                .filter { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { window ->
+                    runCatching { window.root?.packageName?.toString() }.getOrNull()
+                }
+                .firstOrNull { it.isNotEmpty() && it != packageName }
+        }.getOrNull()
+
+        if (!active.isNullOrEmpty() && !keyboardPackages.contains(active)) {
+            foregroundPackage = active
+            return active
+        }
+        return foregroundPackage
     }
 
     private fun rememberKeyboards() {
@@ -109,13 +144,24 @@ class ClickAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun guardedOut(): Boolean =
+        guardPackage.isNotEmpty() && refreshForeground() != guardPackage
+
     private fun dispatchNext() {
+        // Aplikasi sasaran sudah ditinggalkan: hentikan sisa putaran.
+        if (guardedOut()) {
+            queue.clear()
+            dispatching = false
+            return
+        }
         val batch = queue.pollFirst()
         if (batch == null) {
             dispatching = false
             return
         }
         dispatching = true
+        dispatchGeneration++
+        val generation = dispatchGeneration
 
         val builder = GestureDescription.Builder()
         batch.forEach { point ->
@@ -127,7 +173,7 @@ class ClickAccessibilityService : AccessibilityService() {
         val gesture = builder.build()
 
         val accepted = try {
-            dispatchGesture(gesture, callback, mainHandler)
+            dispatchGesture(gesture, callbackFor(generation), mainHandler)
         } catch (exception: RuntimeException) {
             Log.w(TAG, "dispatchGesture gagal", exception)
             false
@@ -135,6 +181,13 @@ class ClickAccessibilityService : AccessibilityService() {
 
         if (accepted) {
             failures = 0
+            // Jaring pengaman: bila callback tidak pernah datang, jangan macet.
+            mainHandler.postDelayed({
+                if (generation == dispatchGeneration && dispatching) {
+                    dispatching = false
+                    dispatchNext()
+                }
+            }, tapDurationMs + WATCHDOG_MS)
         } else {
             failures++
             queue.clear()
@@ -143,28 +196,38 @@ class ClickAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun reset() {
-        queue.clear()
-        dispatching = false
-        failures = 0
-    }
-
-    private val callback = object : GestureResultCallback() {
+    private fun callbackFor(generation: Int) = object : GestureResultCallback() {
         override fun onCompleted(gestureDescription: GestureDescription?) {
-            mainHandler.post { dispatchNext() }
+            mainHandler.post { onGestureFinished(generation) }
         }
 
         override fun onCancelled(gestureDescription: GestureDescription?) {
             mainHandler.post {
-                queue.clear()
-                dispatching = false
+                if (generation == dispatchGeneration) {
+                    queue.clear()
+                    dispatching = false
+                }
             }
         }
+    }
+
+    private fun onGestureFinished(generation: Int) {
+        if (generation != dispatchGeneration) return
+        dispatching = false
+        dispatchNext()
+    }
+
+    private fun reset() {
+        queue.clear()
+        dispatching = false
+        failures = 0
+        dispatchGeneration++
     }
 
     companion object {
         private const val TAG = "MultiTap"
         private const val MAX_STROKES_PER_GESTURE = 10
+        private const val WATCHDOG_MS = 500L
 
         @Volatile
         var instance: ClickAccessibilityService? = null
